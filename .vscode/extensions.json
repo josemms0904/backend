@@ -1,0 +1,14 @@
+{
+  "recommendations": [
+    "ms-python.python",
+    "charliermarsh.ruff",
+    "tamasfe.even-better-toml",
+    "usernamehw.errorlens"
+    "astral-sh.ty"
+  ],
+  "unwantedRecommendations": [
+    "ms-pyright.pyright",
+    "ms-python.flake8",
+    "ms-python.black-formatter"
+  ]
+}
