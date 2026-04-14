@@ -19,22 +19,18 @@ class Settings(BaseSettings):
 
     PENDING_DAYS: int = Field(default=30)
 
-    GEMINI_MODEL_NAME: str = Field(default="gemini-2.5-flash-lite")
+    GEMINI_MODEL_NAME: str = Field(default="gemini-2.5-pro")
     GEMINI_MINI_MODEL_NAME: str = Field(default="gemini-2.5-flash-lite")
-    GEMINI_API_KEY: str = Field(default="your-gemini-api-key")
-    # MODEL_SECOND_API_KEY: str = Field(default="your-second-model-api-key")
+    GEMINI_API_KEY: str = Field(default_factory=lambda: get_secret("GEMINI-API-KEY"))
     MODEL_TEMPERATURE: float = Field(default=0.7)
 
     AZURE_OPENAI_ENDPOINT: str = Field(default="https://your-resource.openai.azure.com/")
-    AZURE_OPENAI_API_KEY: str = Field(default="your-azure-openai-api-key")
     AZURE_OPENAI_API_VERSION: str = Field(default="2024-10-21")
     AZURE_OPENAI_CHAT_DEPLOYMENT: str = Field(default="gpt-4.1-mini")
     OPENAI_CHAT_MODEL_NAME: str = Field(default="gpt-4.1-mini")
     OPENAI_EMBEDDING_MODEL_NAME: str = Field(default="text-embedding-3-small")
     OPENAI_API_KEY: str = Field(default_factory=lambda: get_secret("OPENAI-API-KEY"))
     AZURE_OPENAI_API_KEY: str = Field(default_factory=lambda: get_secret("AZURE-OPENAI-API-KEY"))
-    # BETTER_STACK_TOKEN: str = Field(default=...)
-    # BETTER_STACK_HOST: str = Field(default=...)
 
     QDRANT_API_KEY: str = Field(default_factory=lambda: get_secret("QDRANT-API-KEY"))
     QDRANT_URL: str = Field(default=...)
@@ -68,7 +64,7 @@ class Settings(BaseSettings):
     GOOGLE_REDIRECT_URI: str = Field(default=...)
 
     GMAIL_SENDER: str | None = Field(default=None)
-    GMAIL_APP_PASSWORD: str | None = Field(default=None)
+    GMAIL_APP_PASSWORD: str | None = Field(default_factory=lambda: get_secret("GMAIL-APP-PASSWORD"))
 
     @property
     def DATABASE_URL(self) -> str:  # noqa: N802

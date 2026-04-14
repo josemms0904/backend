@@ -2,10 +2,10 @@
 
 import json
 from collections.abc import Sequence
-from typing import Annotated
+from typing import Annotated, TypeVar
 
 from fastapi import APIRouter, Depends, Form, Query, Response, UploadFile, status
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 
 from ....shared.api.dependencies.security import CurrentUserDep
 from ...catalog.application.services import ServiceCatalogService
@@ -24,6 +24,23 @@ from .schemas import (
 
 router = APIRouter()
 
+_T = TypeVar("_T", bound=BaseModel)
+
+
+def _parse_document_form(raw: str, schema: type[_T]) -> _T:
+    """Parsea y valida el campo 'document' enviado como Form JSON."""
+    try:
+        return schema(**json.loads(raw))
+    except (json.JSONDecodeError, ValidationError) as e:
+        raise DocumentValidationError(f"Datos del documento invalidos: {e}") from e
+
+
+def _build_file_request(file: UploadFile, content: bytes) -> FileRequest:
+    """Construye un FileRequest validando que el archivo tenga nombre y tipo."""
+    if file.filename is None or file.content_type is None:
+        raise InvalidDocumentFileError()
+    return FileRequest(content=content, filename=file.filename, content_type=file.content_type)
+
 
 @router.get(path="/services", response_model=Sequence[DocumentCatalogServiceResponse], include_in_schema=False)
 async def list_document_services_compat(
@@ -32,10 +49,9 @@ async def list_document_services_compat(
     include_inactive: bool = Query(default=False),
 ) -> Sequence[DocumentCatalogServiceResponse]:
     """Backward-compatible alias for legacy /documents/services consumers."""
-    user_role = getattr(current_user, "role", None)
     services = await service.list_services(
         organization_id=current_user.organization_id,
-        include_inactive=include_inactive and user_role == UserRole.ADMIN,
+        include_inactive=include_inactive and current_user.role == UserRole.ADMIN,
     )
     return [DocumentCatalogServiceResponse(id=item.id, name=item.name) for item in services if item.id is not None]
 
@@ -48,26 +64,16 @@ async def create_document(
     document: str = Form("{}"),
 ) -> DocumentResponse:
     """Endpoint to create a new document."""
-    try:
-        doc_data = json.loads(document)
-        doc_obj = CreateDocumentDraftRequest(**doc_data)
-    except (json.JSONDecodeError, ValidationError) as e:
-        raise DocumentValidationError(f"Datos del documento invalidos: {e}") from e
-
-    if file.filename is None or file.content_type is None:
-        raise InvalidDocumentFileError()
-
+    doc_obj = _parse_document_form(document, CreateDocumentDraftRequest)
     file_content: bytes = await file.read()
-    file_data = FileRequest(content=file_content, filename=file.filename, content_type=file.content_type)
-    user_role = getattr(current_user, "role", None)
+    file_data = _build_file_request(file, file_content)
 
-    saved_document = await service.create_document(
+    return await service.create_document(
         data=doc_obj,
         file_data=file_data,
         organization_id=current_user.organization_id,
-        user_role=user_role,
+        user_role=current_user.role,
     )
-    return saved_document
 
 
 @router.get(path="/", response_model=Sequence[DocumentResponse])
@@ -76,12 +82,10 @@ async def list_documents(
     current_user: CurrentUserDep,
 ) -> Sequence[DocumentResponse]:
     """Endpoint to list documents with optional filters."""
-    user_role = getattr(current_user, "role", None)
-    documents: Sequence[DocumentResponse] = await service.get_documents(
+    return await service.get_documents(
         organization_id=current_user.organization_id,
-        user_role=user_role,
+        user_role=current_user.role,
     )
-    return documents
 
 
 @router.get(path="/{document_id}", response_model=DocumentResponse)
@@ -91,11 +95,10 @@ async def get_document(
     current_user: CurrentUserDep,
 ) -> DocumentResponse:
     """Endpoint to retrieve a document by its ID."""
-    user_role = getattr(current_user, "role", None)
     doc: DocumentResponse | None = await service.get_document(
         id=document_id,
         organization_id=current_user.organization_id,
-        user_role=user_role,
+        user_role=current_user.role,
     )
     if not doc:
         raise DocumentNotFoundError(document_id=document_id)
@@ -109,11 +112,10 @@ async def get_document_file_url(
     current_user: CurrentUserDep,
 ) -> DocumentFileUrlResponse:
     """Endpoint to generate a signed URL for a stored document file."""
-    user_role = getattr(current_user, "role", None)
     url = await service.get_document_signed_url(
         id=document_id,
         organization_id=current_user.organization_id,
-        user_role=user_role,
+        user_role=current_user.role,
     )
     return DocumentFileUrlResponse(url=url)
 
@@ -127,29 +129,20 @@ async def update_document(
     file: UploadFile | None = None,
 ) -> DocumentResponse:
     """Endpoint to update an existing document."""
-    try:
-        doc_data = json.loads(document)
-        doc_obj = UpdateDocumentRequest(**doc_data)
-    except (json.JSONDecodeError, ValidationError) as e:
-        raise DocumentValidationError(f"Datos del documento invalidos: {e}") from e
+    doc_obj = _parse_document_form(document, UpdateDocumentRequest)
 
     file_data = None
     if file:
         file_content: bytes = await file.read()
-        if file.filename is None or file.content_type is None:
-            raise InvalidDocumentFileError()
-        file_data = FileRequest(content=file_content, filename=file.filename, content_type=file.content_type)
+        file_data = _build_file_request(file, file_content)
 
-    user_role = getattr(current_user, "role", None)
-
-    updated_doc = await service.update_document(
+    return await service.update_document(
         id=document_id,
         data=doc_obj,
         organization_id=current_user.organization_id,
-        user_role=user_role,
+        user_role=current_user.role,
         file_data=file_data,
     )
-    return updated_doc
 
 
 @router.delete(path="/{document_id}", status_code=status.HTTP_204_NO_CONTENT, response_class=Response)
@@ -159,5 +152,8 @@ async def delete_document(
     current_user: CurrentUserDep,
 ) -> None:
     """Endpoint to delete a document by its ID."""
-    user_role = getattr(current_user, "role", None)
-    await service.delete_document(id=document_id, organization_id=current_user.organization_id, user_role=user_role)
+    await service.delete_document(
+        id=document_id,
+        organization_id=current_user.organization_id,
+        user_role=current_user.role,
+    )

@@ -15,7 +15,7 @@ class LoguruMiddleware(BaseHTTPMiddleware):
         request: Request,
         call_next: Callable[[Request], Awaitable[Response]]) -> Response:
         """Middleware para logging de solicitudes usando Loguru."""
-        request_id=request.headers.get("X-Request-ID") or str(f'desc-{uuid.uuid4()}')
+        request_id = request.headers.get("X-Request-ID") or f"req-{uuid.uuid4()}"
         request.state.request_id = request_id
 
         with logger.contextualize(

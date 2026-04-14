@@ -3,9 +3,10 @@
 from contextlib import asynccontextmanager
 from importlib.metadata import version as get_version
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import Response
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from contractai_backend.modules.integrations.api import integrations_router
@@ -60,11 +61,22 @@ def create() -> FastAPI:
     app.add_middleware(
         middleware_class=CORSMiddleware,
         allow_origins=settings.CORS_ORIGINS,
-        allow_methods=["*"],
-        allow_headers=["*"],
+        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+        allow_headers=["Authorization", "Content-Type", "X-Request-ID"],
+        allow_credentials=True,
     )
 
     app.add_middleware(middleware_class=LoguruMiddleware)
+
+    @app.middleware("http")
+    async def add_security_headers(request: Request, call_next: object) -> Response:
+        """Añade security headers a todas las respuestas."""
+        response: Response = await call_next(request)  # type: ignore[operator]
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["X-Frame-Options"] = "DENY"
+        response.headers["Strict-Transport-Security"] = "max-age=63072000; includeSubDomains; preload"
+        response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+        return response
 
     app.add_exception_handler(exc_class_or_status_code=AppError, handler=app_error_handler)  # ty:ignore[invalid-argument-type]
     app.add_exception_handler(exc_class_or_status_code=StarletteHTTPException, handler=http_exception_handler)  # ty:ignore[invalid-argument-type]
